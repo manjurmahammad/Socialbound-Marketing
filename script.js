@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Socialbound Marketing — Main JavaScript
+   Socialbound Marketing — Main JavaScript (Subtle Motion)
    ========================================================================== */
 
 /* ==========================================================================
@@ -27,15 +27,14 @@ const CONFIG = {
    INITIALIZATION
    ========================================================================== */
 document.addEventListener("DOMContentLoaded", () => {
-  // Smooth page-load fade-in
+  // Gentle page-load fade-in
   requestAnimationFrame(() => {
     document.body.classList.remove("page-loading");
   });
 
   applyConfigLinks();
   initThemeToggle();
-  initNavbarAndProgress();
-  initRotatingTagline();
+  initNavbar();
   initScrollReveal();
   initFaqAccordion();
   initForms();
@@ -104,8 +103,8 @@ function applyConfigLinks() {
 }
 
 /* ==========================================================================
-   2. DARK / LIGHT THEME TOGGLE WITH LEFT-TO-RIGHT WIPE ANIMATION
-   Uses View Transitions API when supported, with a smooth overlay fallback.
+   2. DARK / LIGHT THEME TOGGLE — DIAGONAL TOP-RIGHT -> BOTTOM-LEFT WIPE (0.7s)
+   Uses View Transitions API when supported, with a diagonal overlay fallback.
    Respects prefers-reduced-motion.
    ========================================================================== */
 function initThemeToggle() {
@@ -126,7 +125,6 @@ function initThemeToggle() {
     );
   };
 
-  // Sync aria-label with initial theme
   const initialTheme = document.documentElement.getAttribute("data-theme") || "dark";
   toggleBtn.setAttribute(
     "aria-label",
@@ -142,44 +140,71 @@ function initThemeToggle() {
     const nextTheme = currentTheme === "dark" ? "light" : "dark";
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    // Instant switch if user prefers reduced motion
     if (prefersReducedMotion) {
       setTheme(nextTheme);
       return;
     }
 
-    // Primary: View Transitions API (clip-path wipe left -> right in style.css)
+    // Calculate diagonal triangle polygon in pixels from top-right to bottom-left
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const span = W + H;
+    const clipFrom = `polygon(${W}px 0px, ${W}px 0px, ${W}px 0px)`;
+    const clipTo = `polygon(${W - span}px 0px, ${W}px 0px, ${W}px ${span}px)`;
+    const timing = {
+      duration: 700,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)"
+    };
+
+    // Primary: View Transitions API
     if (typeof document.startViewTransition === "function") {
       isAnimating = true;
       const transition = document.startViewTransition(() => {
         setTheme(nextTheme);
       });
+
+      transition.ready
+        .then(() => {
+          document.documentElement.animate(
+            { clipPath: [clipFrom, clipTo] },
+            { ...timing, pseudoElement: "::view-transition-new(root)" }
+          );
+        })
+        .catch(() => {
+          // Theme is already applied if transition fails to start
+        });
+
       transition.finished.finally(() => {
         isAnimating = false;
       });
       return;
     }
 
-    // Fallback: Full-screen overlay slides in from left -> switches theme -> fades out
+    // Fallback: Fixed full-screen overlay with the same diagonal clip-path
     if (overlay) {
       isAnimating = true;
-      overlay.style.backgroundColor = nextTheme === "dark" ? "#070b18" : "#f6f8fc";
+      overlay.style.backgroundColor = nextTheme === "dark" ? "#0B0F1A" : "#F8F4EC";
+      overlay.style.clipPath = clipFrom;
       overlay.classList.remove("is-fading");
-      // Force reflow before adding animation class
-      void overlay.offsetWidth;
-      overlay.classList.add("is-wiping");
+      overlay.classList.add("is-active");
 
-      setTimeout(() => {
-        setTheme(nextTheme);
-        overlay.classList.remove("is-wiping");
-        overlay.classList.add("is-fading");
+      const anim = overlay.animate(
+        { clipPath: [clipFrom, clipTo] },
+        { ...timing, fill: "forwards" }
+      );
 
-        setTimeout(() => {
-          overlay.classList.remove("is-fading");
-          overlay.style.transform = "";
-          isAnimating = false;
-        }, 360);
-      }, 450);
+      anim.finished
+        .catch(() => {})
+        .finally(() => {
+          setTheme(nextTheme);
+          overlay.classList.add("is-fading");
+          setTimeout(() => {
+            anim.cancel();
+            overlay.classList.remove("is-active", "is-fading");
+            overlay.style.clipPath = "";
+            isAnimating = false;
+          }, 240);
+        });
     } else {
       setTheme(nextTheme);
     }
@@ -187,11 +212,10 @@ function initThemeToggle() {
 }
 
 /* ==========================================================================
-   3. NAVBAR, ANIMATED UNDERLINE, SCROLL PROGRESS & MOBILE SLIDE-IN MENU
+   3. NAVBAR, ACTIVE UNDERLINE & MOBILE SLIDE-IN MENU
    ========================================================================== */
-function initNavbarAndProgress() {
+function initNavbar() {
   const navbar = document.getElementById("navbar");
-  const progressBar = document.getElementById("scroll-progress");
   const navToggle = document.getElementById("nav-toggle");
   const navClose = document.getElementById("nav-close");
   const navMenu = document.getElementById("nav-menu");
@@ -214,19 +238,10 @@ function initNavbarAndProgress() {
   const handleScroll = () => {
     const scrollTop = window.scrollY;
 
-    // Navbar scrolled glass effect
     if (navbar) {
       navbar.classList.toggle("scrolled", scrollTop > 20);
     }
 
-    // Top scroll progress bar (transform scaleX for smooth performance)
-    if (progressBar) {
-      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = docHeight > 0 ? Math.min(Math.max(scrollTop / docHeight, 0), 1) : 0;
-      progressBar.style.transform = `scaleX(${progress})`;
-    }
-
-    // Active section highlight
     let currentId = "home";
     sections.forEach((section) => {
       const sectionTop = section.offsetTop - 130;
@@ -289,34 +304,7 @@ function initNavbarAndProgress() {
 }
 
 /* ==========================================================================
-   4. HERO ROTATING TAGLINE
-   ========================================================================== */
-function initRotatingTagline() {
-  const el = document.getElementById("rotating-tagline");
-  if (!el) return;
-
-  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (prefersReducedMotion) return;
-
-  const phrases = [
-    "SEO • Social Media • Content • Branding",
-    "Strategy • Creative • Organic Growth • Paid Ads",
-    "Campaigns • Video Editing • Brand Messaging"
-  ];
-  let index = 0;
-
-  setInterval(() => {
-    el.classList.add("is-switching");
-    setTimeout(() => {
-      index = (index + 1) % phrases.length;
-      el.textContent = phrases[index];
-      el.classList.remove("is-switching");
-    }, 340);
-  }, 3400);
-}
-
-/* ==========================================================================
-   5. SCROLL REVEAL (IntersectionObserver with variations + stagger)
+   4. SCROLL REVEAL (Gentle Fade-Up, Once Only)
    ========================================================================== */
 function initScrollReveal() {
   const revealElements = document.querySelectorAll("[data-reveal]");
@@ -339,7 +327,7 @@ function initScrollReveal() {
     },
     {
       threshold: 0.12,
-      rootMargin: "0px 0px -32px 0px"
+      rootMargin: "0px 0px -30px 0px"
     }
   );
 
@@ -347,7 +335,7 @@ function initScrollReveal() {
 }
 
 /* ==========================================================================
-   6. SMOOTH FAQ ACCORDION
+   5. SMOOTH FAQ ACCORDION
    ========================================================================== */
 function initFaqAccordion() {
   const faqItems = document.querySelectorAll(".faq-item");
@@ -409,11 +397,11 @@ function closeFaqItem(item) {
       answer.hidden = true;
     }
     answer._closeTimer = null;
-  }, 340);
+  }, 360);
 }
 
 /* ==========================================================================
-   7. FORM VALIDATION & SUBMISSION HANDLERS
+   6. FORM VALIDATION & SUBMISSION HANDLERS
    --------------------------------------------------------------------------
    HOW TO CONNECT TO FORMSPREE OR EMAILJS:
    - Formspree: Add `action="https://formspree.io/f/YOUR_FORM_ID" method="POST"`
@@ -507,7 +495,7 @@ function setupFormValidation(formId, feedbackId, options) {
 }
 
 /* ==========================================================================
-   8. FOOTER YEAR
+   7. FOOTER YEAR
    ========================================================================== */
 function updateFooterYear() {
   const yearEl = document.getElementById("current-year");
